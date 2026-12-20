@@ -263,6 +263,12 @@ export function buildTurnaroundPrompt(name: string, appearance: string, viewId: 
 
 export const TOONFLOW_SCENE_TEMPLATE = templates.toonflowScene.text;
 /** 【平台自写】经您批准借鉴的思路 (a)，用自己的文字实现 */
+/**
+ * 【自写，非原文】所有生图提示词末尾统一追加：画面里不出现任何文字。
+ * 原因：画风确认图模板以 “cinematic key art poster” 开头，模型会自己加海报标题；简介里的对白也会被写进图里。
+ */
+export const NO_TEXT_RULE = 'No text of any kind in the image: no title, no letters, no captions, no signature, no watermark.';
+
 export const SCENE_NO_PEOPLE_RULE = '画面中不出现任何人物，包括背影、剪影，以及镜子、玻璃、水面等倒影中的人影。';
 
 export function parseSceneSlots(): string[] {

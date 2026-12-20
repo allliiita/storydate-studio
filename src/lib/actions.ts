@@ -94,7 +94,8 @@ async function produce(
     meta: { label: string; imageId: string };
   }>;
   const refText = P.referenceLines(loaded.map((l) => l.meta));
-  const finalPrompt = refText ? `${refText}\n\n${args.prompt}` : args.prompt;
+  const body = `${args.prompt}\n${P.NO_TEXT_RULE}`;
+  const finalPrompt = refText ? `${refText}\n\n${body}` : body;
   const { id, path } = await once(async () => {
     const out = await generateOneImage({ modelId: p.imageModel, text: finalPrompt, refs: loaded.map((l) => l.ref), aspect: args.aspect });
     const id = nanoid(10);
