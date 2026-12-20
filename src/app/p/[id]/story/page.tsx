@@ -2,13 +2,11 @@
 
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
+import { useParams } from 'next/navigation';
 import { useProject } from '@/lib/client';
+import { PageHeader } from '@/components/StepNav';
 import { GENRES } from '@/lib/prompts';
-
-const IMAGE_MODELS = [
-  { id: 'gemini-3.1-flash-image', label: 'Gemini 3.1 Flash Image（默认，约 $0.067/张）' },
-  { id: 'gemini-3-pro-image', label: 'Gemini 3 Pro Image（约 $0.134/张）' },
-];
+import { IMAGE_MODEL_LIST } from '@/lib/model-labels';
 
 const SELF_CHECK_ITEMS = [
   '目标用户：深夜刷手机的女性用户',
@@ -19,7 +17,8 @@ const SELF_CHECK_ITEMS = [
 ];
 
 export default function StoryPage() {
-  const { project, busy, act, error } = useProject();
+  const { id } = useParams<{ id: string }>();
+  const { project, busy, act, toast } = useProject();
   const [draft, setDraft] = useState({
     title: '',
     synopsis: '',
@@ -43,12 +42,36 @@ export default function StoryPage() {
   }, [project, dirty]);
 
   if (!project) {
-    return <div>加载中…</div>;
+    return (
+      <div className="space-y-4">
+        <div className="skeleton h-10 w-48 rounded-xl" />
+        <div className="grid gap-6 lg:grid-cols-3">
+          <div className="space-y-4 lg:col-span-2">
+            <div className="skeleton h-40 rounded-2xl" />
+            <div className="skeleton h-24 rounded-2xl" />
+          </div>
+          <div className="space-y-4">
+            <div className="skeleton h-40 rounded-2xl" />
+            <div className="skeleton h-24 rounded-2xl" />
+          </div>
+        </div>
+      </div>
+    );
   }
+
+  const isConfirmed = project.story.confirmed;
+
+  const updateDraft = (field: keyof typeof draft, value: string) => {
+    setDraft((prev) => ({ ...prev, [field]: value }));
+    setDirty(true);
+  };
 
   const handleSave = async () => {
     const ok = await act({ type: 'updateStory', story: draft }, '保存故事卡…');
-    if (ok) setDirty(false);
+    if (ok) {
+      setDirty(false);
+      toast('已保存');
+    }
   };
 
   const handleConfirm = async () => {
@@ -57,7 +80,8 @@ export default function StoryPage() {
       if (!ok) return;
       setDirty(false);
     }
-    await act({ type: 'confirmStory' }, '确认故事卡…');
+    const ok = await act({ type: 'confirmStory' }, '确认故事卡…');
+    if (ok) toast('故事卡已确认');
   };
 
   const handleUnconfirm = async () => {
@@ -68,159 +92,170 @@ export default function StoryPage() {
     await act({ type: 'setImageModel', modelId: e.target.value }, '切换生图模型…');
   };
 
-  const updateDraft = (field: keyof typeof draft, value: string) => {
-    setDraft((prev) => ({ ...prev, [field]: value }));
-    setDirty(true);
-  };
-
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold">故事卡</h1>
-        {project.story.confirmed && (
-          <span className="rounded bg-green-100 px-2 py-1 text-sm text-green-800">已确认</span>
-        )}
-      </div>
+    <div>
+      <PageHeader
+        title="故事卡"
+        desc="写清楚标题、简介和基础设定；后续的画风、角色与分镜都会围绕这个方向推进。"
+        right={
+          isConfirmed ? (
+            <>
+              <span className="badge badge-ok">已确认</span>
+              <Link href={`/p/${id}/style`} className="btn btn-primary btn-sm">
+                下一步：画风确认 →
+              </Link>
+            </>
+          ) : (
+            <span className="badge badge-warn">待确认</span>
+          )
+        }
+      />
 
-      {error && <div className="rounded bg-red-50 p-3 text-sm text-red-700">{error}</div>}
+      <div className="grid gap-6 lg:grid-cols-3">
+        {/* 左侧：故事信息表单 */}
+        <form
+          className="card space-y-5 lg:col-span-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+          }}
+        >
+          <div className="flex items-center justify-between">
+            <div>
+              <h2 className="card-title">故事信息</h2>
+              <p className="card-sub">建议先用一句话想清楚：谁、在什么处境、要做什么。</p>
+            </div>
+            {dirty && <span className="badge badge-warn">未保存</span>}
+          </div>
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-        {/* 左侧：表单 */}
-        <div className="space-y-4 lg:col-span-2">
-          <section className="space-y-3 rounded-lg border border-neutral-200 bg-white p-4">
-            <div>
-              <label className="text-sm font-medium">标题</label>
-              <input
-                type="text"
-                value={draft.title}
-                onChange={(e) => updateDraft('title', e.target.value)}
-                disabled={busy !== null || project.story.confirmed}
-                className="mt-1 w-full rounded border border-neutral-300 px-3 py-2 text-sm disabled:bg-neutral-100"
-              />
-              <div className="mt-1 text-xs text-neutral-500">标题长度：{draft.title.length}</div>
-            </div>
-            <div>
-              <label className="text-sm font-medium">简介</label>
-              <textarea
-                rows={3}
-                value={draft.synopsis}
-                onChange={(e) => updateDraft('synopsis', e.target.value)}
-                disabled={busy !== null || project.story.confirmed}
-                className="mt-1 w-full rounded border border-neutral-300 px-3 py-2 text-sm disabled:bg-neutral-100"
-              />
-            </div>
-            <div>
-              <label className="text-sm font-medium">基础设定</label>
-              <textarea
-                rows={4}
-                value={draft.setting}
-                onChange={(e) => updateDraft('setting', e.target.value)}
-                disabled={busy !== null || project.story.confirmed}
-                className="mt-1 w-full rounded border border-neutral-300 px-3 py-2 text-sm disabled:bg-neutral-100"
-              />
-            </div>
-            <div>
-              <label className="text-sm font-medium">题材</label>
-              <select
-                value={draft.genre}
-                onChange={(e) => updateDraft('genre', e.target.value)}
-                disabled={busy !== null || project.story.confirmed}
-                className="mt-1 w-full rounded border border-neutral-300 px-3 py-2 text-sm disabled:bg-neutral-100"
-              >
-                {GENRES.map((g) => (
-                  <option key={g.id} value={g.id}>
-                    {g.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="text-sm font-medium">剧情文本</label>
-              <textarea
-                rows={12}
-                value={draft.script}
-                onChange={(e) => updateDraft('script', e.target.value)}
-                disabled={busy !== null || project.story.confirmed}
-                className="mt-1 w-full rounded border border-neutral-300 px-3 py-2 text-sm disabled:bg-neutral-100"
-              />
-              <div className="mt-1 text-xs text-neutral-500">粘贴本节互动剧情，⑤分镜会用它生成分镜草稿</div>
-            </div>
-            <div className="flex flex-wrap items-center gap-3">
-              <button
-                onClick={handleSave}
-                disabled={busy !== null || project.story.confirmed}
-                className="rounded bg-neutral-900 px-3 py-1.5 text-sm text-white disabled:opacity-40"
-              >
-                保存
-              </button>
-              {!project.story.confirmed ? (
-                <button
-                  onClick={handleConfirm}
-                  disabled={busy !== null}
-                  className="rounded border border-neutral-300 px-3 py-1.5 text-sm disabled:opacity-40"
-                >
-                  确认故事卡
-                </button>
-              ) : (
-                <button
-                  onClick={handleUnconfirm}
-                  disabled={busy !== null}
-                  className="rounded border border-neutral-300 px-3 py-1.5 text-sm disabled:opacity-40"
-                >
-                  修改故事卡
-                </button>
-              )}
-            </div>
-          </section>
+          <div>
+            <label className="label" htmlFor="story-title">标题</label>
+            <input
+              id="story-title"
+              className="input"
+              type="text"
+              value={draft.title}
+              onChange={(e) => updateDraft('title', e.target.value)}
+              disabled={!!busy || isConfirmed}
+              placeholder="例如：重生后我成了豪门对照组"
+            />
+            <div className="hint mt-1">标题长度：{draft.title.length}</div>
+          </div>
 
-          <section className="rounded-lg border border-neutral-200 bg-white p-4">
-            <h2 className="mb-2 text-lg font-semibold">生图模型</h2>
+          <div>
+            <label className="label" htmlFor="story-synopsis">简介</label>
+            <textarea
+              id="story-synopsis"
+              className="textarea"
+              rows={3}
+              value={draft.synopsis}
+              onChange={(e) => updateDraft('synopsis', e.target.value)}
+              disabled={!!busy || isConfirmed}
+              placeholder="用一两句话让读者知道这个故事的钩子"
+            />
+          </div>
+
+          <div>
+            <label className="label" htmlFor="story-setting">基础设定</label>
+            <textarea
+              id="story-setting"
+              className="textarea"
+              rows={4}
+              value={draft.setting}
+              onChange={(e) => updateDraft('setting', e.target.value)}
+              disabled={!!busy || isConfirmed}
+              placeholder="时代、地点、身份、金手指、核心矛盾…"
+            />
+          </div>
+
+          <div>
+            <label className="label" htmlFor="story-genre">题材</label>
             <select
-              value={project.imageModel}
-              onChange={handleModelChange}
-              disabled={busy !== null}
-              className="w-full rounded border border-neutral-300 px-3 py-2 text-sm disabled:bg-neutral-100"
+              id="story-genre"
+              className="select"
+              value={draft.genre}
+              onChange={(e) => updateDraft('genre', e.target.value)}
+              disabled={!!busy || isConfirmed}
             >
-              {IMAGE_MODELS.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.label}
+              {GENRES.map((g) => (
+                <option key={g.id} value={g.id}>
+                  {g.label}
                 </option>
               ))}
             </select>
-            <p className="mt-1 text-xs text-neutral-500">选择用于后续所有生图的模型，可随时切换。</p>
-          </section>
+          </div>
 
-          {project.story.confirmed && (
-            <div className="mt-4">
-              <Link
-                href={`/p/${project.id}/style`}
-                className="inline-block rounded bg-neutral-900 px-3 py-1.5 text-sm text-white"
-              >
-                下一步：画风确认 →
-              </Link>
-            </div>
-          )}
-        </div>
+          <div>
+            <label className="label" htmlFor="story-script">剧情文本</label>
+            <textarea
+              id="story-script"
+              className="textarea"
+              rows={12}
+              value={draft.script}
+              onChange={(e) => updateDraft('script', e.target.value)}
+              disabled={!!busy || isConfirmed}
+              placeholder="粘贴本节互动剧情，⑤分镜会用它生成分镜草稿"
+            />
+            <div className="hint mt-1">粘贴本节互动剧情，⑤分镜会用它生成分镜草稿</div>
+          </div>
 
-        {/* 右侧：自查清单 */}
-        <aside className="space-y-4">
-          <section className="rounded-lg border border-neutral-200 bg-white p-4">
-            <h2 className="mb-3 text-lg font-semibold">自查清单</h2>
-            <ul className="space-y-2">
+          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line pt-4">
+            <button type="button" className="btn" onClick={handleSave} disabled={!!busy || isConfirmed}>
+              保存
+            </button>
+            {!isConfirmed ? (
+              <button type="button" className="btn btn-primary btn-lg" onClick={handleConfirm} disabled={!!busy}>
+                确认故事卡
+              </button>
+            ) : (
+              <button type="button" className="btn btn-ghost" onClick={handleUnconfirm} disabled={!!busy}>
+                修改故事卡
+              </button>
+            )}
+          </div>
+        </form>
+
+        {/* 右侧：自查清单 + 模型选择 */}
+        <aside className="space-y-4 lg:sticky lg:top-24 self-start">
+          <section className="card">
+            <h2 className="card-title">确认前自查</h2>
+            <p className="card-sub">逐项打勾，确认前别忘了。</p>
+            <ul className="mt-3 space-y-2">
               {SELF_CHECK_ITEMS.map((label, idx) => (
                 <li key={idx} className="flex items-start gap-2">
                   <input
+                    id={`check-${idx}`}
                     type="checkbox"
+                    className="mt-0.5 size-4"
                     checked={checklist[idx]}
                     onChange={() =>
                       setChecklist((prev) => prev.map((v, i) => (i === idx ? !v : v)))
                     }
-                    className="mt-1"
                   />
-                  <span className="text-sm">{label}</span>
+                  <label htmlFor={`check-${idx}`} className="text-sm">{label}</label>
                 </li>
               ))}
             </ul>
+          </section>
+
+          <section className="card">
+            <h2 className="card-title">生图模型</h2>
+            <p className="card-sub">选择用于后续所有生图的模型，可随时切换。</p>
+            <div className="mt-3">
+              <label className="label" htmlFor="image-model">当前模型</label>
+              <select
+                id="image-model"
+                className="select"
+                value={project.imageModel}
+                onChange={handleModelChange}
+                disabled={!!busy}
+              >
+                {IMAGE_MODEL_LIST.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.label}（{m.note}，约 ${m.estUsd.toFixed(3)}/张）
+                  </option>
+                ))}
+              </select>
+            </div>
           </section>
         </aside>
       </div>

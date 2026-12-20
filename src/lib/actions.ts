@@ -4,6 +4,22 @@ import type { Aspect, Character, ImageRecord, Project, Shot } from './types';
 import * as P from './prompts';
 import { DEFAULT_IMAGE_MODEL, IMAGE_MODELS, TEXT_MODEL, deepseekJson, generateOneImage, type RefImage } from './models';
 import { readFile, saveImage } from './store';
+import { AsyncLocalStorage } from 'node:async_hooks';
+
+/**
+ * 付费调用的“只调一次”记录：如果保存时发现项目被别人同时改过，服务器会读取最新项目重放这次操作，
+ * 这时已经生成好的图、已经拿到的 DeepSeek 结果直接复用，绝不再花第二次钱。
+ */
+export const paidCalls = new AsyncLocalStorage<{ results: unknown[]; i: number }>();
+async function once<T>(fn: () => Promise<T>): Promise<T> {
+  const m = paidCalls.getStore();
+  if (!m) return fn();
+  const i = m.i++;
+  if (i < m.results.length) return m.results[i] as T;
+  const r = await fn();
+  m.results[i] = r;
+  return r;
+}
 
 export class GateError extends Error {}
 const gate = (cond: unknown, msg: string) => {
@@ -79,9 +95,11 @@ async function produce(
   }>;
   const refText = P.referenceLines(loaded.map((l) => l.meta));
   const finalPrompt = refText ? `${refText}\n\n${args.prompt}` : args.prompt;
-  const out = await generateOneImage({ modelId: p.imageModel, text: finalPrompt, refs: loaded.map((l) => l.ref), aspect: args.aspect });
-  const id = nanoid(10);
-  const path = await saveImage(p.id, id, out.data, out.mediaType);
+  const { id, path } = await once(async () => {
+    const out = await generateOneImage({ modelId: p.imageModel, text: finalPrompt, refs: loaded.map((l) => l.ref), aspect: args.aspect });
+    const id = nanoid(10);
+    return { id, path: await saveImage(p.id, id, out.data, out.mediaType) };
+  });
   const rec: ImageRecord = {
     id,
     path,
@@ -231,11 +249,11 @@ export async function applyAction(p: Project, a: Action): Promise<void> {
       const src = c.sheets.find((s) => s.confirmed && s.imageId)?.imageId ?? c.portraitImageId!;
       const f = await readFile(p.images[src].path);
       gate(f, '图片读取失败');
-      const { json, usage } = await deepseekJson({
+      const { json, usage } = await once(() => deepseekJson({
         system: P.DNA_SYSTEM_PROMPT,
         user: '',
         images: [{ data: new Uint8Array(f!.data), mediaType: f!.contentType }],
-      });
+      }));
       const signature = P.normalizeSignature(json);
       c.dna = { signature: signature as Record<string, string>, block: P.buildPromptBlock(c.name, signature) };
       p.llmCalls.push({ id: nanoid(8), purpose: 'dna', model: TEXT_MODEL, createdAt: new Date().toISOString(), promptTokens: usage?.prompt_tokens, completionTokens: usage?.completion_tokens });
@@ -364,7 +382,7 @@ export async function applyAction(p: Project, a: Action): Promise<void> {
         p.characters.map((c) => `${c.name}: ${c.appearance}`),
         p.storyboard.requirement,
       );
-      const { json, usage } = await deepseekJson({ system, user: human });
+      const { json, usage } = await once(() => deepseekJson({ system, user: human }));
       const arr = (json as { storyboard?: Array<Record<string, unknown>> }).storyboard;
       gate(Array.isArray(arr) && arr.length, 'DeepSeek 没有返回分镜');
       const keep = p.storyboard.shots.filter((s) => s.imageId); // 已出图的镜头保留

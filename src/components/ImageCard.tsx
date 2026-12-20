@@ -1,31 +1,58 @@
 'use client';
 import { useState } from 'react';
 import type { Project } from '@/lib/types';
-import { imgUrl } from '@/lib/client';
+import { imgUrl, useProject } from '@/lib/client';
 import { getStyleById } from '@/lib/prompts';
 
-/** 显示一张图 + 可展开的生成快照（最终提示词、实传参考图、模型、画幅、画风） */
-export function ImageCard({ project, imageId, className = '', caption }: { project: Project; imageId?: string; className?: string; caption?: string }) {
-  const [open, setOpen] = useState(false);
+/**
+ * 显示一张图（列表里用缩略图，点开看原图 + 生成快照）。
+ * actions：放在图片下方的按钮。
+ */
+export function ImageCard({
+  project, imageId, className = '', caption, actions, aspect = '2/3', badge,
+}: {
+  project: Project; imageId?: string; className?: string; caption?: React.ReactNode; actions?: React.ReactNode;
+  aspect?: '2/3' | '9/16' | '16/9' | '1/1'; badge?: React.ReactNode;
+}) {
+  const { openImage } = useProject();
+  const [loaded, setLoaded] = useState(false);
   const rec = imageId ? project.images[imageId] : undefined;
-  if (!rec) return <div className={`flex aspect-[2/3] items-center justify-center rounded border border-dashed border-neutral-300 text-sm text-neutral-400 ${className}`}>尚未生成</div>;
-  const oldStyle = project.style.presetId && rec.styleId !== project.style.presetId;
+  const ratio = { '2/3': 'aspect-[2/3]', '9/16': 'aspect-[9/16]', '16/9': 'aspect-video', '1/1': 'aspect-square' }[rec ? (rec.aspect.replace(':', '/') as '2/3') : aspect] ?? 'aspect-[2/3]';
+  if (!rec) {
+    return (
+      <div className={className}>
+        <div className={`flex ${ratio} w-full flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-line bg-white/50 text-xs text-faint`}>
+          <span className="text-xl opacity-40">◌</span>
+          尚未生成
+        </div>
+      </div>
+    );
+  }
+  const oldStyle = project.style.presetId && rec.styleId && rec.styleId !== project.style.presetId;
   return (
-    <div className={`rounded border border-neutral-200 bg-white p-2 ${className}`}>
-      <a href={imgUrl(project, imageId)} target="_blank" rel="noreferrer">
+    <div className={`group ${className}`}>
+      <div role="button" tabIndex={0} onClick={(e) => { e.stopPropagation(); openImage(rec.id); }}
+        onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), openImage(rec.id))}
+        className={`relative block ${ratio} w-full cursor-zoom-in overflow-hidden rounded-xl bg-[#f1ebe8] ring-1 ring-line transition hover:ring-2 hover:ring-accent/40`}>
+        {!loaded && <div className="skeleton absolute inset-0" />}
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={imgUrl(project, imageId)} alt={caption || rec.kind} className="mx-auto max-h-[420px] w-auto max-w-full rounded" />
-      </a>
-      {caption && <div className="mt-1 text-sm font-medium">{caption}</div>}
-      {oldStyle && <div className="mt-1 rounded bg-amber-100 px-2 py-0.5 text-xs text-amber-800">旧画风生成：{getStyleById(rec.styleId)?.name}</div>}
-      <button className="mt-1 text-xs text-blue-600 underline" onClick={() => setOpen(!open)}>{open ? '收起快照' : '查看生成快照'}</button>
-      {open && (
-        <div className="mt-1 space-y-1 text-xs text-neutral-600">
-          <div>模型：{rec.model} · 画幅 {rec.aspect} · {rec.mode === 'edit' ? '局部重绘' : '生成'} · 约 ${rec.estCostUsd}</div>
-          <div>实传参考图：{rec.refs.length ? rec.refs.map((r) => r.label).join('；') : '无'}</div>
-          <pre className="max-h-64 overflow-auto whitespace-pre-wrap rounded bg-neutral-50 p-2">{rec.finalPrompt}</pre>
+        <img src={imgUrl(project, rec.id, true)} alt={typeof caption === 'string' ? caption : rec.kind} loading="lazy" decoding="async"
+          onLoad={() => setLoaded(true)}
+          className={`size-full object-contain transition duration-300 ${loaded ? 'opacity-100' : 'opacity-0'}`} />
+        <div className="absolute left-2 top-2 flex flex-wrap gap-1">
+          {badge}
+          {rec.mode === 'edit' && <span className="badge bg-white/90">局部修改</span>}
+          {oldStyle && <span className="badge badge-warn">旧画风</span>}
+        </div>
+        <span className="absolute bottom-1.5 right-1.5 rounded bg-black/45 px-1 text-[10px] leading-4 text-white opacity-0 transition group-hover:opacity-100">⤢</span>
+      </div>
+      {(caption || actions) && (
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          {caption && <div className="mr-auto text-sm font-medium">{caption}</div>}
+          {actions}
         </div>
       )}
+      {oldStyle && <div className="mt-1 text-[11px] text-[#b45309]">用旧画风「{getStyleById(rec.styleId)?.name}」生成</div>}
     </div>
   );
 }

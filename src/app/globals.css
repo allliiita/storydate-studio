@@ -1,26 +1,90 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
+/* ───────── 设计变量：暖白底 + 玫瑰色强调，只用浅色主题 ───────── */
+@theme {
+  --color-ink: #1f1a1c;
+  --color-sub: #6b6266;
+  --color-faint: #a39a9e;
+  --color-line: #ece6e3;
+  --color-paper: #faf7f5;
+  --color-card: #ffffff;
+  --color-accent: #d9486f;
+  --color-accent-soft: #fdeef2;
+  --color-accent-ink: #a3284b;
+  --font-sans: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", var(--font-geist-sans), system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+  --radius-card: 14px;
+  --shadow-card: 0 1px 2px rgb(31 26 28 / 0.04), 0 4px 16px rgb(31 26 28 / 0.04);
+  --shadow-pop: 0 12px 40px rgb(31 26 28 / 0.16);
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
-}
-
+html { color-scheme: light; }
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--color-paper);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
 }
+::selection { background: var(--color-accent-soft); }
+
+/* ───────── 组件样式：页面里直接写 className="btn btn-primary" 等 ───────── */
+@layer components {
+  .card {
+    @apply rounded-[var(--radius-card)] border border-line bg-card p-5 shadow-[var(--shadow-card)];
+  }
+  .card-title { @apply text-base font-semibold text-ink; }
+  .card-sub { @apply mt-0.5 text-xs text-sub; }
+  .section-title { @apply text-xl font-semibold tracking-tight text-ink; }
+  .page-title { @apply text-2xl font-semibold tracking-tight text-ink; }
+  .muted { @apply text-sm text-sub; }
+  .hint { @apply text-xs leading-5 text-faint; }
+  .source { @apply text-[11px] leading-5 text-faint; }
+
+  .btn {
+    @apply inline-flex h-9 shrink-0 cursor-pointer select-none items-center justify-center gap-1.5 rounded-lg border border-line bg-card px-3.5 text-sm font-medium text-ink transition
+      hover:border-[#d8cfcc] hover:bg-[#fbf8f7] active:scale-[0.98]
+      disabled:pointer-events-none disabled:opacity-45;
+  }
+  .btn-sm { @apply h-7 rounded-md px-2.5 text-xs; }
+  .btn-lg { @apply h-11 rounded-xl px-5 text-[15px]; }
+  .btn-primary { @apply border-transparent bg-ink text-white hover:border-transparent hover:bg-[#3a3235]; }
+  /* 会花钱的按钮（生图）统一用强调色，一眼能分辨 */
+  .btn-paid { @apply border-transparent bg-accent text-white shadow-sm hover:border-transparent hover:bg-[#c73b61]; }
+  .btn-ghost { @apply border-transparent bg-transparent text-sub hover:border-transparent hover:bg-[#f3eeec] hover:text-ink; }
+  .btn-danger { @apply text-[#c2410c] hover:border-[#fed7aa] hover:bg-[#fff7ed]; }
+  .btn-success { @apply border-transparent bg-[#15803d] text-white hover:border-transparent hover:bg-[#166534]; }
+
+  .input, .textarea, .select {
+    @apply w-full rounded-lg border border-line bg-white px-3 text-sm text-ink outline-none transition
+      placeholder:text-faint focus:border-accent focus:ring-4 focus:ring-accent/10
+      disabled:cursor-not-allowed disabled:bg-[#f7f4f3] disabled:text-sub;
+  }
+  .input, .select { @apply h-9; }
+  .textarea { @apply min-h-24 resize-y py-2 leading-6; }
+  .label { @apply mb-1.5 block text-xs font-medium text-sub; }
+
+  .badge { @apply inline-flex items-center gap-1 rounded-full bg-[#f3eeec] px-2 py-0.5 text-[11px] font-medium text-sub; }
+  .badge-ok { @apply bg-[#e8f6ec] text-[#15803d]; }
+  .badge-warn { @apply bg-[#fff4e0] text-[#b45309]; }
+  .badge-accent { @apply bg-accent-soft text-accent-ink; }
+  .badge-dark { @apply bg-ink text-white; }
+
+  .notice { @apply rounded-xl border border-[#f6e3b4] bg-[#fffaf0] px-4 py-3 text-sm text-[#8a5a00]; }
+  .notice-info { @apply rounded-xl border border-line bg-[#f7f4f3] px-4 py-3 text-sm text-sub; }
+
+  /* 原文模板展示：等宽、可滚动 */
+  .verbatim { @apply max-h-72 overflow-auto whitespace-pre-wrap rounded-lg bg-[#f7f4f3] p-3 font-mono text-xs leading-5 text-sub; }
+
+  .chip { @apply inline-flex h-8 cursor-pointer items-center rounded-full border border-line bg-white px-3 text-sm text-sub transition hover:text-ink; }
+  .chip-on { @apply border-ink bg-ink text-white hover:text-white; }
+
+  .skeleton { @apply animate-pulse bg-[#f1ebe8]; }
+}
+
+/* 细滚动条 */
+* { scrollbar-width: thin; scrollbar-color: #ddd3cf transparent; }
+
+@keyframes pop-in { from { opacity: 0; transform: translateY(6px) scale(0.98); } to { opacity: 1; transform: none; } }
+.animate-pop { animation: pop-in 0.16s ease-out; }
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+.animate-fade { animation: fade-in 0.15s ease-out; }

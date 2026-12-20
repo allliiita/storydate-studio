@@ -2,12 +2,10 @@ import 'server-only';
 import { generateText } from 'ai';
 import { createGoogleGenerativeAI } from '@ai-sdk/google';
 import type { Aspect } from './types';
+import { IMAGE_MODEL_LIST } from './model-labels';
 
 /** 可选生图模型：直接调用 Google Gemini API（您自己的 key，环境变量 GEMINI_API_KEY）。价格为 Google 公示单价，仅作估算。 */
-export const IMAGE_MODELS = [
-  { id: 'gemini-3.1-flash-image', label: 'Gemini 3.1 Flash Image（默认）', estUsd: 0.067 },
-  { id: 'gemini-3-pro-image', label: 'Gemini 3 Pro Image（质量更高）', estUsd: 0.134 },
-];
+export const IMAGE_MODELS = IMAGE_MODEL_LIST;
 export const DEFAULT_IMAGE_MODEL = IMAGE_MODELS[0].id;
 export const TEXT_MODEL = 'deepseek-flash';
 
@@ -33,6 +31,7 @@ export async function generateOneImage(opts: {
   // 仅供本地免费测试流程：返回占位图，不调用任何模型。线上部署不设置该变量。
   if (process.env.MOCK_IMAGES === '1' && !process.env.VERCEL) {
     const { mockPng } = await import('./mock');
+    if (process.env.MOCK_DELAY_MS) await new Promise((r) => setTimeout(r, Number(process.env.MOCK_DELAY_MS)));
     return { data: mockPng(opts.aspect, opts.refs.length), mediaType: 'image/png' };
   }
 

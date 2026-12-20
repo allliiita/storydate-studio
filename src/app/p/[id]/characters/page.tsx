@@ -1,10 +1,12 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import type { ReactNode } from 'react';
 import type { Character, Project, Sheet, Aspect } from '@/lib/types';
 import { useProject } from '@/lib/client';
 import { clientGates } from '@/lib/gates-client';
 import { ImageCard } from '@/components/ImageCard';
+import { PageHeader, GateNotice } from '@/components/StepNav';
 import {
   parseSkeleton,
   DS_FILL_RULE,
@@ -14,8 +16,20 @@ import {
   getStyleById,
   type SkeletonLine,
 } from '@/lib/prompts';
+import { useParams } from 'next/navigation';
 
 type ActFn = (action: { type: string; [k: string]: unknown }, busyLabel?: string) => Promise<boolean>;
+type GenerateFn = (action: { type: string; [k: string]: unknown }, busyLabel?: string, what?: string) => Promise<boolean>;
+type ConfirmFn = (opts: { title: string; body?: ReactNode; okText?: string; cancelText?: string; tone?: 'paid' | 'danger' | 'normal' }) => Promise<boolean>;
+type ToastFn = (text: string, kind?: 'ok' | 'error' | 'info') => void;
+
+function StepBadge({ step, done }: { step: number; done: boolean }) {
+  return (
+    <span className={`flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${done ? 'bg-[#16a34a] text-white' : 'bg-accent-soft text-accent-ink'}`}>
+      {done ? '✓' : step}
+    </span>
+  );
+}
 
 function SheetCard({
   sheet,
@@ -23,6 +37,9 @@ function SheetCard({
   project,
   busy,
   act,
+  generate,
+  confirm,
+  toast,
   styleLocked,
   skeleton,
 }: {
@@ -31,6 +48,9 @@ function SheetCard({
   project: Project;
   busy: string | null;
   act: ActFn;
+  generate: GenerateFn;
+  confirm: ConfirmFn;
+  toast: ToastFn;
   styleLocked: boolean;
   skeleton: SkeletonLine[];
 }) {
@@ -42,8 +62,14 @@ function SheetCard({
   const lockedStyle = getStyleById(project.style.presetId);
   const inputsDisabled = busy !== null || sheet.confirmed || char.locked;
 
+  const dirty =
+    title !== sheet.title ||
+    aspect !== (sheet.aspect || '2:3') ||
+    viewId !== (sheet.viewId || 'front') ||
+    JSON.stringify(values) !== JSON.stringify(sheet.values || {});
+
   const handleSave = async () => {
-    await act(
+    const ok = await act(
       {
         type: 'updateSheet',
         charId: char.id,
@@ -55,11 +81,11 @@ function SheetCard({
       },
       '保存设定图…',
     );
+    if (ok) toast('已保存');
   };
 
   const handleGenerate = async () => {
-    if (!window.confirm('将调用生图模型生成 1 张图，产生费用。继续？')) return;
-    await act({ type: 'generateSheet', charId: char.id, sheetId: sheet.id }, '正在生成设定图…');
+    await generate({ type: 'generateSheet', charId: char.id, sheetId: sheet.id }, '正在生成设定图…', '设定图');
   };
 
   const handleConfirm = async () => {
@@ -71,21 +97,28 @@ function SheetCard({
   };
 
   const handleDelete = async () => {
+    const ok = await confirm({
+      title: '删除设定图？',
+      body: `将删除「${sheet.title}」，且已生成的图片也会一并删除。`,
+      okText: '删除',
+      tone: 'danger',
+    });
+    if (!ok) return;
     await act({ type: 'deleteSheet', charId: char.id, sheetId: sheet.id }, '删除设定图…');
   };
 
-  return (
-    <div className="mt-3 rounded border border-neutral-200 p-3">
+  const formFields = (
+    <>
       <div className="flex flex-wrap items-center gap-2">
         <input
-          className="w-40 rounded border border-neutral-300 px-2 py-1 text-sm disabled:bg-neutral-100"
+          className="input w-40"
           value={title}
           onChange={(e) => setTitle(e.target.value)}
           disabled={inputsDisabled}
           placeholder="设定图标题"
         />
         <select
-          className="rounded border border-neutral-300 px-2 py-1 text-sm disabled:bg-neutral-100"
+          className="select w-28"
           value={aspect}
           onChange={(e) => setAspect(e.target.value as Aspect)}
           disabled={inputsDisabled}
@@ -93,36 +126,36 @@ function SheetCard({
           <option value="2:3">2:3</option>
           <option value="16:9">16:9</option>
         </select>
-        <span className="text-xs text-neutral-500">16:9 仅建议用于横排三视图</span>
+        <span className="hint">16:9 仅建议用于横排三视图</span>
       </div>
 
       {sheet.kind === 'ds' ? (
-        <div className="mt-2">
-          <div className="text-xs font-medium text-neutral-600">drama-skills 骨架</div>
+        <div>
+          <div className="label">drama-skills 骨架</div>
           {skeleton.map((line) => (
             <div key={line.no} className="mt-2 text-sm">
-              <div className="font-medium text-neutral-700">
+              <div className="font-medium text-ink">
                 {line.no}. {line.label}
               </div>
               <div className="mt-1 flex flex-wrap items-start gap-1">
                 {line.segments.map((seg, idx) => {
                   if (seg.kind === 'text') {
                     return (
-                      <span key={idx} className="py-1 text-neutral-500">
+                      <span key={idx} className="py-1 text-sub">
                         {seg.text}
                       </span>
                     );
                   }
                   if (seg.key === 'style') {
                     return (
-                      <span key={idx} className="rounded bg-neutral-100 px-2 py-1 text-neutral-700">
+                      <span key={idx} className="badge">
                         {lockedStyle?.promptFragment ?? '未锁定画风'}
                       </span>
                     );
                   }
                   if (seg.key === 'l2s0') {
                     return (
-                      <span key={idx} className="rounded bg-neutral-100 px-2 py-1 text-neutral-700">
+                      <span key={idx} className="badge max-w-48 truncate">
                         {char.appearance}
                       </span>
                     );
@@ -130,7 +163,7 @@ function SheetCard({
                   return (
                     <textarea
                       key={idx}
-                      className="w-40 rounded border border-neutral-300 px-2 py-1 text-sm disabled:bg-neutral-100"
+                      className="textarea w-40"
                       rows={1}
                       placeholder={seg.hint}
                       value={values[seg.key] || ''}
@@ -144,14 +177,14 @@ function SheetCard({
               </div>
             </div>
           ))}
-          <div className="mt-2 text-xs text-neutral-500">自动逐字填入已确认外貌</div>
-          <pre className="mt-2 whitespace-pre-wrap rounded bg-neutral-50 p-2 text-xs text-neutral-600">{DS_FILL_RULE}</pre>
-          <div className="mt-1 text-xs text-neutral-500">来源 drama-skills docs/character-turnaround-sheet-prompts.md（MIT）</div>
+          <div className="hint mt-2">自动逐字填入已确认外貌</div>
+          <pre className="verbatim mt-2">{DS_FILL_RULE}</pre>
+          <div className="source mt-1">来源 drama-skills docs/character-turnaround-sheet-prompts.md（MIT）</div>
         </div>
       ) : (
-        <div className="mt-2">
+        <div>
           <select
-            className="rounded border border-neutral-300 px-2 py-1 text-sm disabled:bg-neutral-100"
+            className="select w-40"
             value={viewId}
             onChange={(e) => setViewId(e.target.value)}
             disabled={inputsDisabled}
@@ -162,20 +195,30 @@ function SheetCard({
               </option>
             ))}
           </select>
-          <div className="mt-1 text-xs text-neutral-500">来源 wind-comic lib/character-studio.ts（MIT）</div>
+          <div className="source mt-1">来源 wind-comic lib/character-studio.ts（MIT）</div>
         </div>
       )}
 
+      <button className="btn" onClick={handleSave} disabled={inputsDisabled}>
+        保存
+      </button>
+    </>
+  );
+
+  return (
+    <div className="rounded-xl border border-line bg-white p-4">
+      <div className="flex items-center gap-2">
+        <span className="text-sm font-medium">{sheet.title}</span>
+        {sheet.confirmed ? (
+          <span className="badge badge-ok">已确认</span>
+        ) : dirty ? (
+          <span className="badge badge-warn">未保存</span>
+        ) : null}
+      </div>
+      <ImageCard project={project} imageId={sheet.imageId} caption={sheet.title} className="mt-3 w-56 max-w-full" />
       <div className="mt-2 flex flex-wrap gap-2">
         <button
-          className="rounded border border-neutral-300 px-3 py-1.5 text-sm disabled:opacity-40"
-          onClick={handleSave}
-          disabled={inputsDisabled}
-        >
-          保存
-        </button>
-        <button
-          className="rounded bg-neutral-900 px-3 py-1.5 text-sm text-white disabled:opacity-40"
+          className="btn btn-paid"
           onClick={handleGenerate}
           disabled={busy !== null || !styleLocked || sheet.confirmed || char.locked}
         >
@@ -183,7 +226,7 @@ function SheetCard({
         </button>
         {!sheet.confirmed ? (
           <button
-            className="rounded border border-neutral-300 px-3 py-1.5 text-sm disabled:opacity-40"
+            className="btn btn-primary"
             onClick={handleConfirm}
             disabled={busy !== null || !sheet.imageId}
           >
@@ -192,7 +235,7 @@ function SheetCard({
         ) : (
           !char.locked && (
             <button
-              className="rounded border border-neutral-300 px-3 py-1.5 text-sm disabled:opacity-40"
+              className="btn btn-ghost"
               onClick={handleUnconfirm}
               disabled={busy !== null}
             >
@@ -201,15 +244,21 @@ function SheetCard({
           )
         )}
         <button
-          className="rounded border border-neutral-300 px-3 py-1.5 text-sm text-red-600 disabled:opacity-40"
+          className="btn btn-danger"
           onClick={handleDelete}
           disabled={busy !== null || char.locked}
         >
           删除
         </button>
       </div>
-
-      <ImageCard project={project} imageId={sheet.imageId} caption={sheet.title} className="mt-2" />
+      {sheet.confirmed ? (
+        <details className="mt-2">
+          <summary className="cursor-pointer text-xs text-sub">查看设定图表单（已确认）</summary>
+          <div className="mt-2 space-y-2">{formFields}</div>
+        </details>
+      ) : (
+        <div className="mt-2 space-y-2">{formFields}</div>
+      )}
     </div>
   );
 }
@@ -219,6 +268,9 @@ function CharacterDetail({
   project,
   busy,
   act,
+  generate,
+  confirm,
+  toast,
   styleLocked,
   skeleton,
 }: {
@@ -226,6 +278,9 @@ function CharacterDetail({
   project: Project;
   busy: string | null;
   act: ActFn;
+  generate: GenerateFn;
+  confirm: ConfirmFn;
+  toast: ToastFn;
   styleLocked: boolean;
   skeleton: SkeletonLine[];
 }) {
@@ -234,9 +289,11 @@ function CharacterDetail({
 
   const locked = char.locked || busy !== null;
   const appearanceLocked = char.appearanceConfirmed || char.locked || busy !== null;
+  const dirty = name !== char.name || appearance !== char.appearance;
 
   const handleSaveCharacter = async () => {
-    await act({ type: 'updateCharacter', id: char.id, name, appearance }, '保存角色…');
+    const ok = await act({ type: 'updateCharacter', id: char.id, name, appearance }, '保存角色…');
+    if (ok) toast('已保存');
   };
 
   const handleConfirmAppearance = async () => {
@@ -244,17 +301,22 @@ function CharacterDetail({
   };
 
   const handleUnconfirmAppearance = async () => {
-    if (!window.confirm('会撤销定妆照和设定图的确认')) return;
     await act({ type: 'unconfirmAppearance', id: char.id }, '修改外貌…');
   };
 
   const handleDeleteCharacter = async () => {
+    const ok = await confirm({
+      title: '删除角色？',
+      body: `将删除「${char.name}」及所有定妆照、设定图，无法恢复。`,
+      okText: '删除',
+      tone: 'danger',
+    });
+    if (!ok) return;
     await act({ type: 'deleteCharacter', id: char.id }, '删除角色…');
   };
 
   const handleGeneratePortrait = async () => {
-    if (!window.confirm('将调用生图模型生成 1 张图，产生费用。继续？')) return;
-    await act({ type: 'generatePortrait', id: char.id }, '正在生成定妆照…');
+    await generate({ type: 'generatePortrait', id: char.id }, '正在生成定妆照…', '定妆照');
   };
 
   const handleConfirmPortrait = async () => {
@@ -266,6 +328,12 @@ function CharacterDetail({
   };
 
   const handleExtractDna = async () => {
+    const ok = await confirm({
+      title: '提取角色 DNA？',
+      body: '将调用 DeepSeek 提取 8 维 DNA，预计少量费用。',
+      okText: '提取',
+    });
+    if (!ok) return;
     await act({ type: 'extractDna', id: char.id }, '提取中…');
   };
 
@@ -282,7 +350,6 @@ function CharacterDetail({
   };
 
   const handleUnlock = async () => {
-    if (!window.confirm('确定要解锁该角色？')) return;
     await act({ type: 'unlockCharacter', id: char.id }, '解锁角色…');
   };
 
@@ -290,27 +357,30 @@ function CharacterDetail({
   const lockDisabled = busy !== null || !char.portraitConfirmed || !hasConfirmedSheet;
 
   return (
-    <div>
-      {/* A. 角色名 + 外貌描述 */}
-      <section className="rounded-lg border border-neutral-200 bg-white p-4">
-        <div className="flex flex-wrap items-center gap-2">
+    <div className="space-y-4">
+      {/* 1. 外貌文字 */}
+      <section className="card">
+        <div className="flex items-center gap-2">
+          <StepBadge step={1} done={char.appearanceConfirmed} />
+          <h2 className="card-title">外貌文字</h2>
+          {char.appearanceConfirmed && <span className="badge badge-ok">已确认</span>}
+        </div>
+        <p className="card-sub">这段文字会逐字放进每一张含该角色的生图提示词。</p>
+        <div className="mt-3 flex flex-wrap items-center gap-2">
           <input
-            className="w-48 rounded border border-neutral-300 px-2 py-1 text-sm disabled:bg-neutral-100"
+            className="input w-48"
             value={name}
             onChange={(e) => setName(e.target.value)}
             disabled={appearanceLocked}
             placeholder="角色名"
           />
-          <button
-            className="rounded border border-neutral-300 px-3 py-1.5 text-sm disabled:opacity-40"
-            onClick={handleSaveCharacter}
-            disabled={appearanceLocked}
-          >
+          <button className="btn" onClick={handleSaveCharacter} disabled={appearanceLocked}>
             保存
           </button>
+          {dirty && <span className="badge badge-warn">未保存</span>}
           {!char.appearanceConfirmed ? (
             <button
-              className="rounded bg-neutral-900 px-3 py-1.5 text-sm text-white disabled:opacity-40"
+              className="btn btn-primary"
               onClick={handleConfirmAppearance}
               disabled={busy !== null || char.locked}
             >
@@ -319,7 +389,7 @@ function CharacterDetail({
           ) : (
             !char.locked && (
               <button
-                className="rounded border border-neutral-300 px-3 py-1.5 text-sm disabled:opacity-40"
+                className="btn btn-ghost"
                 onClick={handleUnconfirmAppearance}
                 disabled={busy !== null}
               >
@@ -329,7 +399,7 @@ function CharacterDetail({
           )}
           {!char.locked && (
             <button
-              className="rounded border border-neutral-300 px-3 py-1.5 text-sm text-red-600 disabled:opacity-40"
+              className="btn btn-danger"
               onClick={handleDeleteCharacter}
               disabled={busy !== null}
             >
@@ -338,61 +408,73 @@ function CharacterDetail({
           )}
         </div>
         <textarea
-          className="mt-2 w-full rounded border border-neutral-300 px-2 py-1 text-sm disabled:bg-neutral-100"
+          className="textarea mt-3"
           rows={5}
           value={appearance}
           onChange={(e) => setAppearance(e.target.value)}
           disabled={appearanceLocked}
           placeholder="外貌描述"
         />
-        <div className="mt-1 text-xs text-neutral-500">这段文字会逐字放进每一张含该角色的生图提示词</div>
       </section>
 
-      {/* B. 定妆照 */}
+      {/* 2. 定妆照 */}
       {char.appearanceConfirmed && (
-        <section className="mt-4 rounded-lg border border-neutral-200 bg-white p-4">
-          <h3 className="text-sm font-medium">定妆照</h3>
-          <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap rounded bg-neutral-50 p-2 text-xs text-neutral-700">
-            {VIMAX_FRONT_TEMPLATE}
-          </pre>
-          <div className="mt-1 text-xs text-amber-700">{VIMAX_FRONT_CHANGE_NOTE}</div>
-          <div className="text-xs text-neutral-500">来源 vimax agents/character_portraits_generator.py（MIT）</div>
-          <button
-            className="mt-2 rounded bg-neutral-900 px-3 py-1.5 text-sm text-white disabled:opacity-40"
-            onClick={handleGeneratePortrait}
-            disabled={busy !== null || !styleLocked || char.portraitConfirmed || char.locked}
-          >
-            生成定妆照（1 张）
-          </button>
-          <ImageCard project={project} imageId={char.portraitImageId} caption="定妆照" className="mt-2" />
-          {!char.portraitConfirmed ? (
+        <section className="card">
+          <div className="flex items-center gap-2">
+            <StepBadge step={2} done={char.portraitConfirmed} />
+            <h2 className="card-title">定妆照</h2>
+            {char.portraitConfirmed && <span className="badge badge-ok">已确认</span>}
+          </div>
+          <details className="mt-2">
+            <summary className="cursor-pointer text-xs text-sub">查看原文模板</summary>
+            <pre className="verbatim mt-2">{VIMAX_FRONT_TEMPLATE}</pre>
+            <div className="source mt-1">{VIMAX_FRONT_CHANGE_NOTE}</div>
+            <div className="source">来源 vimax agents/character_portraits_generator.py（MIT）</div>
+          </details>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
             <button
-              className="mt-2 rounded border border-neutral-300 px-3 py-1.5 text-sm disabled:opacity-40"
-              onClick={handleConfirmPortrait}
-              disabled={busy !== null || !char.portraitImageId}
+              className="btn btn-paid"
+              onClick={handleGeneratePortrait}
+              disabled={busy !== null || !styleLocked || char.portraitConfirmed || char.locked}
             >
-              确认定妆照
+              生成定妆照（1 张）
             </button>
-          ) : (
-            !char.locked && (
+            {!char.portraitConfirmed ? (
               <button
-                className="mt-2 rounded border border-neutral-300 px-3 py-1.5 text-sm disabled:opacity-40"
-                onClick={handleUnconfirmPortrait}
-                disabled={busy !== null}
+                className="btn btn-primary"
+                onClick={handleConfirmPortrait}
+                disabled={busy !== null || !char.portraitImageId}
               >
-                撤销确认
+                确认定妆照
               </button>
-            )
-          )}
+            ) : (
+              !char.locked && (
+                <button
+                  className="btn btn-ghost"
+                  onClick={handleUnconfirmPortrait}
+                  disabled={busy !== null}
+                >
+                  撤销确认
+                </button>
+              )
+            )}
+          </div>
+          <div className="mt-4 w-60 max-w-full">
+            <ImageCard project={project} imageId={char.portraitImageId} caption="定妆照" />
+          </div>
         </section>
       )}
 
-      {/* C. 角色 DNA（可选） */}
+      {/* 3. 角色 DNA（可选） */}
       {char.portraitConfirmed && (
-        <section className="mt-4 rounded-lg border border-neutral-200 bg-white p-4">
-          <h3 className="text-sm font-medium">角色 DNA（可选）</h3>
+        <section className="card">
+          <div className="flex items-center gap-2">
+            <StepBadge step={3} done={!!char.dna} />
+            <h2 className="card-title">角色 DNA（可选）</h2>
+            {char.dna && <span className="badge badge-accent">已提取</span>}
+          </div>
           <button
-            className="mt-2 rounded border border-neutral-300 px-3 py-1.5 text-sm disabled:opacity-40"
+            className="btn mt-3"
             onClick={handleExtractDna}
             disabled={busy !== null || char.locked}
           >
@@ -400,22 +482,20 @@ function CharacterDetail({
           </button>
           {char.dna && (
             <>
-              <pre className="mt-2 whitespace-pre-wrap rounded bg-neutral-50 p-2 text-xs text-neutral-700">
-                {char.dna.block}
-              </pre>
-              <table className="mt-2 w-full border-collapse text-sm">
+              <pre className="verbatim mt-3">{char.dna.block}</pre>
+              <table className="mt-3 w-full border-collapse text-sm">
                 <tbody>
                   {Object.entries(char.dna.signature).map(([k, v]) => (
-                    <tr key={k} className="border-b border-neutral-100">
-                      <td className="py-1 pr-2 text-neutral-500">{k}</td>
-                      <td className="py-1">{v}</td>
+                    <tr key={k} className="border-b border-line">
+                      <td className="py-1.5 pr-3 text-sub">{k}</td>
+                      <td className="py-1.5">{v}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </>
           )}
-          <label className="mt-2 flex items-center gap-2 text-sm">
+          <label className="mt-3 flex items-center gap-2 text-sm">
             <input
               type="checkbox"
               checked={char.useDna}
@@ -424,65 +504,79 @@ function CharacterDetail({
             />
             生图时附加 DNA
           </label>
-          <div className="mt-1 text-xs text-neutral-500">来源 wind-comic lib/character-dna.ts（MIT）；可选，外貌描述始终逐字使用</div>
+          <div className="source mt-1">来源 wind-comic lib/character-dna.ts（MIT）；可选，外貌描述始终逐字使用</div>
         </section>
       )}
 
-      {/* D. 角色设定图 */}
+      {/* 4. 角色设定图 */}
       {char.portraitConfirmed && (
-        <section className="mt-4 rounded-lg border border-neutral-200 bg-white p-4">
-          <h3 className="text-sm font-medium">角色设定图</h3>
-          <div className="mt-2 flex flex-wrap gap-2">
+        <section className="card">
+          <div className="flex items-center gap-2">
+            <StepBadge step={4} done={hasConfirmedSheet} />
+            <h2 className="card-title">角色设定图</h2>
+            {hasConfirmedSheet && (
+              <span className="badge badge-ok">已确认 {char.sheets.filter((s) => s.confirmed).length} 张</span>
+            )}
+          </div>
+          <div className="mt-3 flex flex-wrap gap-2">
             <button
-              className="rounded border border-neutral-300 px-3 py-1.5 text-sm disabled:opacity-40"
+              className="btn"
               onClick={handleAddDs}
               disabled={busy !== null || char.locked}
             >
               + 设定图（drama-skills 骨架）
             </button>
             <button
-              className="rounded border border-neutral-300 px-3 py-1.5 text-sm disabled:opacity-40"
+              className="btn"
               onClick={handleAddTurnaround}
               disabled={busy !== null || char.locked}
             >
               + 单视图（wind-comic 四视图）
             </button>
           </div>
-          {char.sheets.map((sheet) => (
-            <SheetCard
-              key={sheet.id}
-              sheet={sheet}
-              char={char}
-              project={project}
-              busy={busy}
-              act={act}
-              styleLocked={styleLocked}
-              skeleton={skeleton}
-            />
-          ))}
+          <div className="mt-3 grid gap-3 xl:grid-cols-2">
+            {char.sheets.map((sheet) => (
+              <SheetCard
+                key={sheet.id}
+                sheet={sheet}
+                char={char}
+                project={project}
+                busy={busy}
+                act={act}
+                generate={generate}
+                confirm={confirm}
+                toast={toast}
+                styleLocked={styleLocked}
+                skeleton={skeleton}
+              />
+            ))}
+          </div>
         </section>
       )}
 
-      {/* E. 锁定角色 */}
-      <section className="mt-4 rounded-lg border border-neutral-200 bg-white p-4">
+      {/* 5. 锁定角色 */}
+      <section className="card">
+        <div className="flex items-center gap-2">
+          <StepBadge step={5} done={char.locked} />
+          <h2 className="card-title">锁定角色</h2>
+          {char.locked && <span className="badge badge-dark">已锁定</span>}
+        </div>
         {!char.locked ? (
           <>
             <button
-              className="rounded bg-neutral-900 px-3 py-1.5 text-sm text-white disabled:opacity-40"
+              className="btn btn-primary btn-lg mt-3"
               onClick={handleLock}
               disabled={lockDisabled}
             >
               确认并锁定角色
             </button>
             {lockDisabled && (
-              <div className="mt-1 text-xs text-neutral-500">
-                需先确认定妆照并至少确认 1 张设定图
-              </div>
+              <div className="hint mt-2">需先确认定妆照并至少确认 1 张设定图</div>
             )}
           </>
         ) : (
           <button
-            className="rounded border border-neutral-300 px-3 py-1.5 text-sm disabled:opacity-40"
+            className="btn btn-ghost mt-3"
             onClick={handleUnlock}
             disabled={busy !== null}
           >
@@ -495,10 +589,9 @@ function CharacterDetail({
 }
 
 export default function CharactersPage() {
-  const { project, busy, act } = useProject();
+  const params = useParams<{ id: string }>();
+  const { project, busy, act, generate, confirm, toast } = useProject();
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const gates = project ? clientGates(project) : null;
-  const styleLocked = !!gates?.styleLocked;
   const skeleton = useMemo(() => parseSkeleton(), []);
 
   useEffect(() => {
@@ -510,8 +603,18 @@ export default function CharactersPage() {
     }
   }, [project, selectedId]);
 
-  if (!project) return <div>加载中…</div>;
+  if (!project) {
+    return (
+      <div className="space-y-4">
+        <div className="skeleton h-40 rounded-2xl" />
+        <div className="skeleton h-40 rounded-2xl" />
+      </div>
+    );
+  }
 
+  const id = params.id;
+  const gates = clientGates(project);
+  const styleLocked = !!gates.styleLocked;
   const selected =
     project.characters.find((c) => c.id === selectedId) ?? project.characters[0] ?? null;
 
@@ -520,51 +623,46 @@ export default function CharactersPage() {
   };
 
   return (
-    <div className="p-4">
-      <div className="mb-2 text-sm text-neutral-500">全部角色锁定后才能进入 ④ 场景设定图</div>
-      {!styleLocked && (
-        <div className="mb-2 rounded bg-amber-50 px-3 py-1.5 text-sm text-amber-800">
-          🔒 需先锁定画风
-        </div>
-      )}
+    <div className="space-y-6">
+      <PageHeader
+        title="角色"
+        desc="创建角色，先写外貌、生成定妆照，再生成设定图并锁定。全部角色锁定后可进入 ④ 场景设定图。"
+      />
+      <GateNotice id={id} show={!styleLocked} to="style">
+        🔒 需先锁定画风，才能生成角色图片。
+      </GateNotice>
 
-      <div className="flex gap-4">
-        <div className="w-64 shrink-0 rounded-lg border border-neutral-200 bg-white p-3">
-          <div className="text-sm font-medium text-neutral-700">角色列表</div>
-          <div className="mt-2 space-y-1">
+      <div className="grid gap-6 lg:grid-cols-[280px_minmax(0,1fr)] lg:items-start">
+        <div className="card p-3">
+          <div className="px-2 pb-2 text-sm font-medium text-sub">角色列表</div>
+          <div className="space-y-1">
             {project.characters.map((c) => (
               <button
                 key={c.id}
                 onClick={() => setSelectedId(c.id)}
-                className={`w-full rounded px-2 py-1.5 text-left ${
-                  selected?.id === c.id ? 'bg-neutral-900 text-white' : 'hover:bg-neutral-100'
+                className={`w-full rounded-lg px-3 py-2 text-left transition ${
+                  selected?.id === c.id ? 'bg-ink text-white' : 'hover:bg-[#f7f4f3]'
                 }`}
               >
                 <div className="font-medium">{c.name}</div>
-                <div className="flex flex-wrap gap-1 text-xs">
-                  {c.appearanceConfirmed && (
-                    <span className="rounded bg-green-100 px-1.5 py-0.5 text-green-800">外貌已确认</span>
-                  )}
-                  {c.portraitConfirmed && (
-                    <span className="rounded bg-blue-100 px-1.5 py-0.5 text-blue-800">定妆已确认</span>
-                  )}
-                  {c.locked && (
-                    <span className="rounded bg-neutral-800 px-1.5 py-0.5 text-white">已锁定</span>
-                  )}
+                <div className="mt-1 flex flex-wrap gap-1">
+                  {c.appearanceConfirmed && <span className="badge badge-ok">外貌已确认</span>}
+                  {c.portraitConfirmed && <span className="badge badge-accent">定妆已确认</span>}
+                  {c.locked && <span className="badge badge-dark">已锁定</span>}
                 </div>
               </button>
             ))}
           </div>
           <button
-            className="mt-3 w-full rounded border border-neutral-300 px-3 py-1.5 text-sm disabled:opacity-40"
+            className="btn mt-3 w-full"
             onClick={handleAddCharacter}
-            disabled={busy !== null}
+            disabled={!!busy}
           >
             + 添加角色
           </button>
         </div>
 
-        <div className="flex-1">
+        <div className="min-w-0">
           {selected ? (
             <CharacterDetail
               key={selected.id}
@@ -572,11 +670,14 @@ export default function CharactersPage() {
               project={project}
               busy={busy}
               act={act}
+              generate={generate}
+              confirm={confirm}
+              toast={toast}
               styleLocked={styleLocked}
               skeleton={skeleton}
             />
           ) : (
-            <div className="rounded-lg border border-dashed border-neutral-300 p-6 text-center text-sm text-neutral-400">
+            <div className="rounded-2xl border-2 border-dashed border-line bg-white/50 p-8 text-center text-sm text-faint">
               请添加角色
             </div>
           )}

@@ -73,6 +73,8 @@ export interface Shot {
 
 export interface Project {
   id: string;
+  /** 每次保存 +1，用来发现多人/多个 agent 同时修改 */
+  rev?: number;
   createdAt: string;
   updatedAt: string;
   imageModel: string;
@@ -91,4 +93,16 @@ export interface Project {
   llmCalls: LlmCall[];
 }
 
-export interface ProjectSummary { id: string; title: string; updatedAt: string }
+export interface ProjectSummary {
+  id: string;
+  title: string;
+  synopsis?: string;
+  createdAt?: string;
+  updatedAt: string;
+  thumbPath?: string; // 封面/首张剧情图/画风图的存储路径
+  doneSteps?: number;
+  totalSteps?: number;
+  current?: string; // 当前步骤名
+  imageCount?: number;
+  costUsd?: number;
+}

@@ -1,22 +1,30 @@
 'use client';
 
 import { useEffect, useState, type CSSProperties } from 'react';
+import { useParams } from 'next/navigation';
 import { useProject, imgUrl } from '@/lib/client';
 import type { Project } from '@/lib/types';
 import { clientGates } from '@/lib/gates-client';
 import { COVER_COMPOSITIONS, buildCoverPrompt, getTitleSafeArea, pickProtagonist, getStyleById } from '@/lib/prompts';
 import { ImageCard } from '@/components/ImageCard';
+import { PageHeader, GateNotice } from '@/components/StepNav';
 
 export default function CoverPage() {
-  const { project, busy, act } = useProject();
+  const { id } = useParams<{ id: string }>();
+  const { project, busy, act, generate, toast } = useProject();
+
   const [protagonistId, setProtagonistId] = useState<string | undefined>(undefined);
+  const [selectedComp, setSelectedComp] = useState<string>(COVER_COMPOSITIONS[0]?.key ?? '');
   const [overlayDraft, setOverlayDraft] = useState<Project['cover']['overlay']>({
     fontSize: 55,
     color: '#ffffff',
     shadow: true,
     topPct: 18,
   });
+  const [overlaySaved, setOverlaySaved] = useState<Project['cover']['overlay']>(overlayDraft);
+  const [overlayDirty, setOverlayDirty] = useState(false);
 
+  // 自动挑选主角（与旧逻辑一致）
   useEffect(() => {
     if (!project || protagonistId !== undefined) return;
     const locked = project.characters.filter((c) => c.locked);
@@ -28,14 +36,47 @@ export default function CoverPage() {
     setProtagonistId(picked?.id);
   }, [project, protagonistId]);
 
+  // 同步已保存的封面文字设置（仅在无未保存改动时）
   useEffect(() => {
-    if (project) setOverlayDraft({ ...project.cover.overlay });
-  }, [project]);
+    if (!project || overlayDirty) return;
+    setOverlayDraft({ ...project.cover.overlay });
+    setOverlaySaved({ ...project.cover.overlay });
+  }, [project, overlayDirty]);
 
-  if (!project) return <div>加载中…</div>;
+  const handleSaveOverlay = async () => {
+    const ok = await act({ type: 'updateOverlay', overlay: overlayDraft }, '正在保存封面文字…');
+    if (ok) {
+      setOverlaySaved(overlayDraft);
+      setOverlayDirty(false);
+      toast('已保存');
+    }
+  };
+
+  if (!project) {
+    return (
+      <div className="space-y-6">
+        <div className="skeleton h-10 w-48 rounded-xl" />
+        <div className="grid gap-6 lg:grid-cols-[1fr_360px]">
+          <div className="space-y-6">
+            <div className="skeleton h-40 rounded-2xl" />
+            <div className="skeleton h-64 rounded-2xl" />
+            <div className="skeleton h-80 rounded-2xl" />
+          </div>
+          <div className="space-y-6">
+            <div className="skeleton h-80 rounded-2xl" />
+            <div className="skeleton h-64 rounded-2xl" />
+            <div className="skeleton h-32 rounded-2xl" />
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   const gates = clientGates(project);
   const locked = !gates.allCharsLocked;
+  const gateTo = !project.style.locked ? 'style' : 'characters';
+  const gateText = !project.style.locked ? '需先完成：画风锁定' : '需先完成：所有角色锁定';
+
   const style = getStyleById(project.style.presetId);
   const lockedChars = project.characters.filter((c) => c.locked);
   const protagonist = protagonistId ? project.characters.find((c) => c.id === protagonistId) : undefined;
@@ -105,213 +146,281 @@ export default function CoverPage() {
   };
 
   return (
-    <div className="space-y-4 p-4">
-      {locked && (
-        <div className="rounded bg-neutral-100 p-3 text-sm text-neutral-500">🔒 需先完成：所有角色锁定</div>
-      )}
+    <div className="space-y-6">
+      <PageHeader
+        title="封面"
+        desc="选择主角与构图，生成候选封面，调整标题并导出带标题的 PNG。"
+      />
 
-      <section className="rounded-lg border border-neutral-200 bg-white p-4">
-        <h2 className="text-base font-medium">主角</h2>
-        <select
-          className="mt-2 w-full rounded border border-neutral-300 px-3 py-1.5 text-sm disabled:opacity-40"
-          disabled={busy !== null || locked || lockedChars.length === 0}
-          value={protagonistId ?? ''}
-          onChange={(e) => setProtagonistId(e.target.value || undefined)}
-        >
-          {lockedChars.length === 0 && <option value="">暂无锁定角色</option>}
-          {lockedChars.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.name}
-            </option>
-          ))}
-        </select>
-        {protagonist && (
-          <p className="mt-1 text-xs text-neutral-500">{protagonist.name}: {protagonist.appearance}</p>
-        )}
-      </section>
+      <GateNotice id={id} show={locked} to={gateTo}>
+        {gateText}
+      </GateNotice>
 
-      <section className="rounded-lg border border-neutral-200 bg-white p-4">
-        <h2 className="text-base font-medium">构图</h2>
-        <div className="mt-3 grid gap-3 md:grid-cols-3">
-          {COVER_COMPOSITIONS.map((comp) => {
-            const prompt = `${buildCoverPrompt({
-              key: comp.key,
-              title: project.story.title,
-              protagonist: protagonist?.name,
-              style: style?.promptFragment ?? '',
-              withReference: true,
-            })}${protagonist ? `\n${protagonist.name}: ${protagonist.appearance}` : ''}`;
+      <div className="grid gap-6 lg:grid-cols-[1fr_360px]">
+        {/* 左列：控制与候选 */}
+        <div className="space-y-6">
+          {/* 主角 */}
+          <section className="card">
+            <h2 className="card-title">主角</h2>
+            <p className="card-sub">选择封面上出现的主角（仅锁定角色）。</p>
+            <label className="label mt-4">主角</label>
+            <select
+              className="select"
+              disabled={busy !== null || locked || lockedChars.length === 0}
+              value={protagonistId ?? ''}
+              onChange={(e) => setProtagonistId(e.target.value || undefined)}
+            >
+              {lockedChars.length === 0 && <option value="">暂无锁定角色</option>}
+              {lockedChars.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+            {protagonist && (
+              <p className="hint mt-2">
+                {protagonist.name}: {protagonist.appearance}
+              </p>
+            )}
+          </section>
 
-            return (
-              <div key={comp.key} className="rounded-lg border border-neutral-200 p-3">
-                <div className="text-sm font-medium">{comp.label}</div>
-                <div className="mt-1 text-xs text-neutral-500">{comp.hint}</div>
-                <details className="mt-2">
-                  <summary className="cursor-pointer text-sm text-blue-600">查看提示词</summary>
-                  <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap rounded bg-neutral-50 p-2 text-xs">{prompt}</pre>
-                </details>
-                <button
-                  className="mt-3 w-full rounded bg-neutral-900 px-3 py-1.5 text-sm text-white disabled:opacity-40"
-                  disabled={busy !== null || locked || !protagonistId || !style}
-                  onClick={() => {
-                    if (!protagonistId || !style) return;
-                    const ok = window.confirm('将调用生图模型生成 1 张图，产生费用。继续？');
-                    if (!ok) return;
-                    void act({ type: 'generateCover', key: comp.key, protagonistId }, '正在生成封面…');
-                  }}
-                >
-                  生成此构图（1 张，9:16）
-                </button>
-              </div>
-            );
-          })}
-        </div>
-        <p className="mt-2 text-xs text-neutral-400">
-          来源 wind-comic lib/cover-candidates.ts（MIT）；只在您点击时生成，每次 1 张
-        </p>
-      </section>
-
-      <section className="rounded-lg border border-neutral-200 bg-white p-4">
-        <h2 className="text-base font-medium">候选封面</h2>
-        {project.cover.candidates.length === 0 ? (
-          <p className="mt-2 text-sm text-neutral-400">尚未生成候选封面</p>
-        ) : (
-          <div className="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {project.cover.candidates.map((cand) => {
-              const candUrl = imgUrl(project, cand.imageId);
-              const isChosen = project.cover.chosenImageId === cand.imageId;
-              return (
-                <div key={`${cand.key}-${cand.imageId}`} className="rounded-lg border border-neutral-200 bg-white p-3">
-                  <div className={`relative mx-auto w-full max-w-[270px] overflow-hidden rounded-lg ${isChosen ? 'ring-2 ring-green-500' : ''}`}>
-                    <div className="aspect-[9/16] bg-neutral-100">
-                      {candUrl ? (
-                        /* eslint-disable-next-line @next/next/no-img-element */
-                        <img src={candUrl} alt={cand.key} className="h-full w-full object-cover" />
-                      ) : (
-                        <div className="flex h-full items-center justify-center text-sm text-neutral-400">未生成</div>
-                      )}
+          {/* 构图 */}
+          <section className="card">
+            <h2 className="card-title">构图</h2>
+            <p className="card-sub">选择一种构图风格，生成 1 张封面候选。</p>
+            <div className="mt-4 grid gap-3 md:grid-cols-3">
+              {COVER_COMPOSITIONS.map((comp) => {
+                const prompt = `${buildCoverPrompt({
+                  key: comp.key,
+                  title: project.story.title,
+                  protagonist: protagonist?.name,
+                  style: style?.promptFragment ?? '',
+                  withReference: true,
+                })}${protagonist ? `\n${protagonist.name}: ${protagonist.appearance}` : ''}`;
+                const selected = selectedComp === comp.key;
+                return (
+                  <div
+                    key={comp.key}
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => setSelectedComp(comp.key)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        setSelectedComp(comp.key);
+                      }
+                    }}
+                    className={`cursor-pointer rounded-xl border p-4 transition ${
+                      selected
+                        ? 'border-accent bg-accent-soft shadow-sm'
+                        : 'border-line bg-white hover:border-[#d8cfcc] hover:bg-[#fbf8f7]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <div className="font-medium">{comp.label}</div>
+                      {selected && <span className="badge badge-accent">已选</span>}
                     </div>
-                    <div
-                      style={overlayStyle}
-                      className="pointer-events-none absolute flex items-center justify-center border border-dashed border-white/80"
-                    >
-                      <span
-                        style={{
-                          fontSize: `${project.cover.overlay.fontSize / 2}px`,
-                          color: project.cover.overlay.color,
-                          textShadow: project.cover.overlay.shadow
-                            ? '0 1px 3px rgba(0,0,0,0.8)'
-                            : 'none',
-                          fontWeight: 700,
-                        }}
-                      >
-                        {project.story.title}
-                      </span>
-                    </div>
+                    <div className="hint mt-1">{comp.hint}</div>
+                    <details className="mt-2" onClick={(e) => e.stopPropagation()}>
+                      <summary className="cursor-pointer text-xs text-sub">查看提示词</summary>
+                      <pre className="verbatim mt-2 text-xs">{prompt}</pre>
+                    </details>
                   </div>
-                  <div className="mt-2 flex items-center justify-between gap-2">
-                    <span className="text-sm text-neutral-600">{cand.key}</span>
-                    <button
-                      className="rounded border border-neutral-300 px-3 py-1.5 text-sm disabled:opacity-40"
-                      disabled={busy !== null || locked}
-                      onClick={() => {
-                        void act({ type: 'chooseCover', imageId: cand.imageId }, '正在选为定版…');
-                      }}
-                    >
-                      选为定版
-                    </button>
-                  </div>
-                  <ImageCard project={project} imageId={cand.imageId} caption={`构图 ${cand.key}`} className="mt-2 max-w-[170px]" />
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </section>
-
-      <section className="rounded-lg border border-neutral-200 bg-white p-4">
-        <h2 className="text-base font-medium">封面文字</h2>
-        <div className="mt-3 grid gap-3 sm:grid-cols-2">
-          <label className="flex flex-col gap-1 text-sm">
-            字号 {overlayDraft.fontSize}px
-            <input
-              type="range"
-              min={24}
-              max={80}
-              value={overlayDraft.fontSize}
-              disabled={busy !== null || locked}
-              onChange={(e) => setOverlayDraft((prev) => ({ ...prev, fontSize: Number(e.target.value) }))}
-            />
-          </label>
-          <label className="flex flex-col gap-1 text-sm">
-            顶部位置 {overlayDraft.topPct}%
-            <input
-              type="range"
-              min={8}
-              max={40}
-              value={overlayDraft.topPct}
-              disabled={busy !== null || locked}
-              onChange={(e) => setOverlayDraft((prev) => ({ ...prev, topPct: Number(e.target.value) }))}
-            />
-          </label>
-          <label className="flex items-center gap-2 text-sm">
-            颜色
-            <input
-              type="color"
-              value={overlayDraft.color}
-              disabled={busy !== null || locked}
-              onChange={(e) => setOverlayDraft((prev) => ({ ...prev, color: e.target.value }))}
-            />
-          </label>
-          <label className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              checked={overlayDraft.shadow}
-              disabled={busy !== null || locked}
-              onChange={(e) => setOverlayDraft((prev) => ({ ...prev, shadow: e.target.checked }))}
-            />
-            阴影
-          </label>
-        </div>
-        <button
-          className="mt-3 rounded bg-neutral-900 px-3 py-1.5 text-sm text-white disabled:opacity-40"
-          disabled={busy !== null || locked}
-          onClick={() => {
-            void act({ type: 'updateOverlay', overlay: overlayDraft }, '正在保存封面文字…');
-          }}
-        >
-          保存文字设置
-        </button>
-      </section>
-
-      <section className="rounded-lg border border-neutral-200 bg-white p-4">
-        <h2 className="text-base font-medium">定版与导出</h2>
-        {chosenUrl ? (
-          <div className="mt-3 flex flex-wrap items-center gap-3">
+                );
+              })}
+            </div>
             <button
-              className="rounded bg-neutral-900 px-3 py-1.5 text-sm text-white disabled:opacity-40"
-              disabled={busy !== null}
-              onClick={() => {
-                void exportPng();
+              className="btn btn-paid mt-4 w-full"
+              disabled={busy !== null || locked || !protagonistId || !style || !selectedComp}
+              onClick={async () => {
+                if (!protagonistId || !style || !selectedComp) return;
+                await generate({ type: 'generateCover', key: selectedComp, protagonistId }, '正在生成封面…', '封面');
               }}
             >
-              导出带标题封面 PNG
+              生成此构图（1 张）
             </button>
-            <a
-              href={chosenUrl}
-              download
-              target="_blank"
-              rel="noreferrer"
-              className="rounded border border-neutral-300 px-3 py-1.5 text-sm disabled:opacity-40"
+            <p className="source mt-2">
+              来源 wind-comic lib/cover-candidates.ts（MIT）；只在您点击时生成，每次 1 张
+            </p>
+          </section>
+
+          {/* 候选封面 */}
+          <section className="card">
+            <h2 className="card-title">候选封面</h2>
+            <p className="card-sub">从已生成候选中选择一张作为封面。</p>
+            {project.cover.candidates.length === 0 ? (
+              <p className="hint mt-4">尚未生成候选封面，先生成一张吧。</p>
+            ) : (
+              <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                {project.cover.candidates.map((cand) => {
+                  const isChosen = project.cover.chosenImageId === cand.imageId;
+                  return (
+                    <ImageCard
+                      key={`${cand.key}-${cand.imageId}`}
+                      project={project}
+                      imageId={cand.imageId}
+                      aspect="9/16"
+                      caption={`构图 ${cand.key}`}
+                      badge={isChosen ? <span className="badge badge-ok">已选封面</span> : undefined}
+                      actions={
+                        <button
+                          className="btn btn-sm"
+                          disabled={busy !== null || locked || isChosen}
+                          onClick={async () => {
+                            const ok = await act({ type: 'chooseCover', imageId: cand.imageId }, '正在选为封面…');
+                            if (ok) toast('已选为封面');
+                          }}
+                        >
+                          {isChosen ? '当前封面' : '选为封面'}
+                        </button>
+                      }
+                    />
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        </div>
+
+        {/* 右列：预览、文字、导出 */}
+        <div className="space-y-6">
+          {/* 封面预览 */}
+          <section className="card">
+            <h2 className="card-title">封面预览</h2>
+            <p className="card-sub">最终封面效果（使用已保存的文字设置）。</p>
+            {chosenUrl ? (
+              <div className="mt-4 flex justify-center">
+                <div className="relative aspect-[9/16] w-72 overflow-hidden rounded-[2rem] border-8 border-ink bg-[#f1ebe8]">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={chosenUrl} alt="已选封面" className="size-full object-cover" />
+                  <div
+                    style={overlayStyle}
+                    className="pointer-events-none absolute flex items-center justify-center border border-dashed border-white/80"
+                  >
+                    <span
+                      style={{
+                        fontSize: `${project.cover.overlay.fontSize / 2}px`,
+                        color: project.cover.overlay.color,
+                        textShadow: project.cover.overlay.shadow
+                          ? '0 1px 3px rgba(0,0,0,0.8)'
+                          : 'none',
+                        fontWeight: 700,
+                      }}
+                    >
+                      {project.story.title}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <p className="hint mt-4">尚未选择定版封面。</p>
+            )}
+          </section>
+
+          {/* 封面文字 */}
+          <section className="card">
+            <div className="flex items-center gap-2">
+              <h2 className="card-title">封面文字</h2>
+              {overlayDirty && <span className="badge badge-warn">未保存</span>}
+            </div>
+            <p className="card-sub">调整标题在封面上的样式。</p>
+            <div className="mt-4 grid gap-3 sm:grid-cols-2">
+              <label className="flex flex-col gap-1 text-sm">
+                字号 {overlayDraft.fontSize}px
+                <input
+                  type="range"
+                  min={24}
+                  max={80}
+                  value={overlayDraft.fontSize}
+                  disabled={busy !== null || locked}
+                  onChange={(e) => {
+                    setOverlayDraft((prev) => ({ ...prev, fontSize: Number(e.target.value) }));
+                    setOverlayDirty(true);
+                  }}
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-sm">
+                顶部位置 {overlayDraft.topPct}%
+                <input
+                  type="range"
+                  min={8}
+                  max={40}
+                  value={overlayDraft.topPct}
+                  disabled={busy !== null || locked}
+                  onChange={(e) => {
+                    setOverlayDraft((prev) => ({ ...prev, topPct: Number(e.target.value) }));
+                    setOverlayDirty(true);
+                  }}
+                />
+              </label>
+              <label className="flex items-center gap-2 text-sm">
+                颜色
+                <input
+                  type="color"
+                  value={overlayDraft.color}
+                  disabled={busy !== null || locked}
+                  onChange={(e) => {
+                    setOverlayDraft((prev) => ({ ...prev, color: e.target.value }));
+                    setOverlayDirty(true);
+                  }}
+                />
+              </label>
+              <label className="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={overlayDraft.shadow}
+                  disabled={busy !== null || locked}
+                  onChange={(e) => {
+                    setOverlayDraft((prev) => ({ ...prev, shadow: e.target.checked }));
+                    setOverlayDirty(true);
+                  }}
+                />
+                阴影
+              </label>
+            </div>
+            <button
+              className="btn btn-primary mt-4 w-full"
+              disabled={busy !== null || locked}
+              onClick={handleSaveOverlay}
             >
-              下载净图
-            </a>
-            <span className="text-sm text-neutral-500">已定版：{chosenCover?.key ?? project.cover.chosenImageId}</span>
-          </div>
-        ) : (
-          <p className="mt-2 text-sm text-neutral-400">尚未选择定版封面</p>
-        )}
-      </section>
+              保存文字设置
+            </button>
+          </section>
+
+          {/* 定版与导出 */}
+          <section className="card">
+            <h2 className="card-title">定版与导出</h2>
+            <p className="card-sub">导出带标题的 PNG 或下载净图。</p>
+            {chosenUrl ? (
+              <div className="mt-4 flex flex-wrap items-center gap-2">
+                <button
+                  className="btn btn-primary"
+                  disabled={busy !== null}
+                  onClick={() => {
+                    void exportPng();
+                  }}
+                >
+                  导出带标题封面 PNG
+                </button>
+                <a
+                  href={chosenUrl}
+                  download
+                  target="_blank"
+                  rel="noreferrer"
+                  className="btn"
+                >
+                  下载净图
+                </a>
+                <span className="muted">
+                  已定版：{chosenCover?.key ?? project.cover.chosenImageId}
+                </span>
+              </div>
+            ) : (
+              <p className="hint mt-4">尚未选择定版封面。</p>
+            )}
+          </section>
+        </div>
+      </div>
     </div>
   );
 }
