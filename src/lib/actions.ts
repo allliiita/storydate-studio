@@ -141,7 +141,7 @@ export async function applyAction(p: Project, a: Action): Promise<void> {
     // ───── 故事卡
     case 'updateStory':
       gate(!p.story.confirmed, '故事卡已确认，需先点「修改故事卡」');
-      Object.assign(p.story, pick(a.story, ['title', 'synopsis', 'setting', 'genre', 'script']));
+      Object.assign(p.story, pick(a.story, ['title', 'synopsis', 'setting', 'genre', 'script', 'lookMood']));
       return;
     case 'confirmStory':
       gate(p.story.title.trim() && p.story.synopsis.trim(), '标题和简介不能为空');
@@ -169,7 +169,7 @@ export async function applyAction(p: Project, a: Action): Promise<void> {
       const style = P.getStyleById(p.style.presetId);
       gate(style, '请先选择画风');
       const prompt = P.appendStyleNegative(
-        P.buildStyleBiblePrompt({ styleKeywords: style!.promptFragment, genre: p.story.genre, moodHint: p.story.synopsis }),
+        P.buildStyleBiblePrompt({ styleKeywords: style!.promptFragment, genre: p.story.genre, moodHint: p.story.lookMood?.trim() || p.story.synopsis }),
         style,
       );
       const rec = await produce(p, { kind: 'lookdev', prompt, refs: [], aspect: '2:3' });

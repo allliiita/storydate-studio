@@ -28,7 +28,7 @@ export const API_OVERVIEW = {
 export interface ActionDoc { type: string; step: string; params: string; desc: string; paid?: boolean }
 
 export const ACTIONS: ActionDoc[] = [
-  { step: '① 故事卡', type: 'updateStory', params: 'story: {title?, synopsis?, setting?, genre?, script?}', desc: '修改故事卡（确认后要先 unconfirmStory）。genre 取 catalog.genres 的 id；script 是分镜用的剧本原文' },
+  { step: '① 故事卡', type: 'updateStory', params: 'story: {title?, synopsis?, setting?, genre?, script?, lookMood?}', desc: '修改故事卡（确认后要先 unconfirmStory）。genre 取 catalog.genres 的 id；script 是分镜用的剧本原文；lookMood 选填，只给画风确认图当氛围提示（建议英文、不含对白），留空用简介' },
   { step: '① 故事卡', type: 'confirmStory', params: '', desc: '确认故事卡（标题和简介必填）' },
   { step: '① 故事卡', type: 'unconfirmStory', params: '', desc: '重新打开故事卡修改' },
   { step: '① 故事卡', type: 'setImageModel', params: 'modelId', desc: '切换生图模型，取 catalog.imageModels 的 id' },

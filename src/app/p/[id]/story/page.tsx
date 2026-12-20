@@ -25,6 +25,7 @@ export default function StoryPage() {
     setting: '',
     genre: '',
     script: '',
+    lookMood: '',
   });
   const [dirty, setDirty] = useState(false);
   const [checklist, setChecklist] = useState<boolean[]>(Array(SELF_CHECK_ITEMS.length).fill(false));
@@ -37,6 +38,7 @@ export default function StoryPage() {
         setting: project.story.setting,
         genre: project.story.genre,
         script: project.story.script,
+        lookMood: project.story.lookMood ?? '',
       });
     }
   }, [project, dirty]);
@@ -165,6 +167,20 @@ export default function StoryPage() {
               disabled={!!busy || isConfirmed}
               placeholder="时代、地点、身份、金手指、核心矛盾…"
             />
+          </div>
+
+          <div>
+            <label className="label" htmlFor="story-lookmood">画风图氛围（选填）</label>
+            <textarea
+              id="story-lookmood"
+              className="textarea min-h-0"
+              rows={2}
+              value={draft.lookMood}
+              onChange={(e) => updateDraft('lookMood', e.target.value)}
+              disabled={!!busy || isConfirmed}
+              placeholder="只用于 ② 画风确认图，描述画面氛围，建议写英文，不要写对白。留空则用简介。例如：saffron pilaf steam inside a Mongol felt tent at night"
+            />
+            <p className="hint mt-1">简介里如果有带引号的对白，模型可能会把字写进画风图里，这时在这里另写一句氛围描述。</p>
           </div>
 
           <div>

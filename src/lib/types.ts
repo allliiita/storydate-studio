@@ -78,7 +78,11 @@ export interface Project {
   createdAt: string;
   updatedAt: string;
   imageModel: string;
-  story: { title: string; synopsis: string; setting: string; genre: string; script: string; confirmed: boolean };
+  story: {
+    title: string; synopsis: string; setting: string; genre: string; script: string; confirmed: boolean;
+    /** 选填：只给画风确认图用的氛围提示；留空时沿用简介 */
+    lookMood?: string;
+  };
   style: {
     presetId?: string;
     lookdevImageId?: string;
