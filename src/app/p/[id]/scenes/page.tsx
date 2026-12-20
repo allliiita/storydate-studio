@@ -174,7 +174,7 @@ function SceneCard({
           </div>
         </div>
 
-        {slots.map((slot) => {
+        {[...slots, '有真实参考才填写'].map((slot) => {
           const isRefLine = slot.startsWith('有真实参考才填写');
           const key = isRefLine ? 'refLine' : slot;
           const label = isRefLine

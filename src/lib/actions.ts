@@ -95,7 +95,7 @@ async function produce(
     aspect: args.aspect,
     styleId: p.style.presetId || '',
     createdAt: new Date().toISOString(),
-    estCostUsd: IMAGE_MODELS.find((m) => m.id === p.imageModel)?.estUsd ?? 0,
+    estCostUsd: IMAGE_MODELS.find((m) => m.id === p.imageModel.replace(/^google\//, ''))?.estUsd ?? 0,
   };
   p.images[id] = rec;
   return rec;

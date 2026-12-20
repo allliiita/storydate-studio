@@ -6,9 +6,8 @@ import { useProject } from '@/lib/client';
 import { GENRES } from '@/lib/prompts';
 
 const IMAGE_MODELS = [
-  { id: 'google/gemini-3.1-flash-image', label: 'Nano Banana 2（默认，约 $0.067/张）' },
-  { id: 'google/gemini-3-pro-image', label: 'Nano Banana Pro（约 $0.134/张）' },
-  { id: 'bytedance/seedream-5.5', label: 'Seedream 5.5（约 $0.035/张）' },
+  { id: 'gemini-3.1-flash-image', label: 'Gemini 3.1 Flash Image（默认，约 $0.067/张）' },
+  { id: 'gemini-3-pro-image', label: 'Gemini 3 Pro Image（约 $0.134/张）' },
 ];
 
 const SELF_CHECK_ITEMS = [

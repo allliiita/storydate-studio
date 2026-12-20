@@ -9,7 +9,7 @@
     "lint": "eslint"
   },
   "dependencies": {
-    "@ai-sdk/gateway": "^4.0.176",
+    "@ai-sdk/google": "^4.0.146",
     "@vercel/blob": "^3.0.0",
     "ai": "^7.1.15",
     "nanoid": "^6.0.2",

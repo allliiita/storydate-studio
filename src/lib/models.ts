@@ -1,13 +1,12 @@
 import 'server-only';
-import { generateText, generateImage } from 'ai';
-import { gateway } from '@ai-sdk/gateway';
+import { generateText } from 'ai';
+import { createGoogleGenerativeAI } from '@ai-sdk/google';
 import type { Aspect } from './types';
 
-/** 可选生图模型（全部能把参考图作为真实图片传入）。价格为 Vercel AI Gateway 公示单价，仅作估算。 */
+/** 可选生图模型：直接调用 Google Gemini API（您自己的 key，环境变量 GEMINI_API_KEY）。价格为 Google 公示单价，仅作估算。 */
 export const IMAGE_MODELS = [
-  { id: 'google/gemini-3.1-flash-image', label: 'Nano Banana 2（默认）', estUsd: 0.067, kind: 'gemini' as const },
-  { id: 'google/gemini-3-pro-image', label: 'Nano Banana Pro（质量更高）', estUsd: 0.134, kind: 'gemini' as const },
-  { id: 'bytedance/seedream-5.5', label: 'Seedream 5.5（便宜）', estUsd: 0.035, kind: 'image' as const },
+  { id: 'gemini-3.1-flash-image', label: 'Gemini 3.1 Flash Image（默认）', estUsd: 0.067 },
+  { id: 'gemini-3-pro-image', label: 'Gemini 3 Pro Image（质量更高）', estUsd: 0.134 },
 ];
 export const DEFAULT_IMAGE_MODEL = IMAGE_MODELS[0].id;
 export const TEXT_MODEL = 'deepseek-flash';
@@ -26,8 +25,10 @@ export async function generateOneImage(opts: {
   refs: RefImage[];
   aspect: Aspect;
 }): Promise<{ data: Uint8Array; mediaType: string }> {
-  const m = IMAGE_MODELS.find((x) => x.id === opts.modelId);
-  if (!m) throw new Error('未知模型: ' + opts.modelId);
+  // 旧项目里存的是 Gateway 写法 "google/xxx"，同一个模型，去掉前缀即可
+  const modelId = opts.modelId.replace(/^google\//, '');
+  const m = IMAGE_MODELS.find((x) => x.id === modelId);
+  if (!m) throw new Error('该模型已不再提供，请在「故事卡」重新选择生图模型: ' + opts.modelId);
 
   // 仅供本地免费测试流程：返回占位图，不调用任何模型。线上部署不设置该变量。
   if (process.env.MOCK_IMAGES === '1' && !process.env.VERCEL) {
@@ -35,36 +36,28 @@ export async function generateOneImage(opts: {
     return { data: mockPng(opts.aspect, opts.refs.length), mediaType: 'image/png' };
   }
 
-  if (m.kind === 'gemini') {
-    const result = await generateText({
-      model: gateway(m.id),
-      maxRetries: 0,
-      providerOptions: {
-        google: { responseModalities: ['TEXT', 'IMAGE'], imageConfig: { aspectRatio: opts.aspect } },
-      },
-      messages: [
-        {
-          role: 'user',
-          content: [
-            ...opts.refs.map((r) => ({ type: 'file' as const, data: r.data, mediaType: r.mediaType })),
-            { type: 'text' as const, text: opts.text },
-          ],
-        },
-      ],
-    });
-    const img = result.files.find((f) => f.mediaType.startsWith('image/'));
-    if (!img) throw new Error('模型没有返回图片（未自动重试）。模型文字回复：' + (result.text || '无'));
-    return { data: img.uint8Array, mediaType: img.mediaType };
-  }
-
-  const { image } = await generateImage({
-    model: gateway.image(m.id),
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) throw new Error('未配置 GEMINI_API_KEY（请在 Vercel 项目环境变量中填写您的 Gemini API key）');
+  const google = createGoogleGenerativeAI({ apiKey });
+  const result = await generateText({
+    model: google(m.id),
     maxRetries: 0,
-    n: 1,
-    aspectRatio: opts.aspect as `${number}:${number}`,
-    prompt: opts.refs.length ? { text: opts.text, images: opts.refs.map((r) => r.data) } : opts.text,
+    providerOptions: {
+      google: { responseModalities: ['TEXT', 'IMAGE'], imageConfig: { aspectRatio: opts.aspect } },
+    },
+    messages: [
+      {
+        role: 'user',
+        content: [
+          ...opts.refs.map((r) => ({ type: 'file' as const, data: r.data, mediaType: r.mediaType })),
+          { type: 'text' as const, text: opts.text },
+        ],
+      },
+    ],
   });
-  return { data: image.uint8Array, mediaType: image.mediaType || 'image/png' };
+  const img = result.files.find((f) => f.mediaType.startsWith('image/'));
+  if (!img) throw new Error('模型没有返回图片（未自动重试）。模型文字回复：' + (result.text || '无'));
+  return { data: img.uint8Array, mediaType: img.mediaType };
 }
 
 /** DeepSeek（OpenAI 兼容接口）。同样不自动重试。 */

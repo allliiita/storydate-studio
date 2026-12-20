@@ -266,7 +266,9 @@ export const TOONFLOW_SCENE_TEMPLATE = templates.toonflowScene.text;
 export const SCENE_NO_PEOPLE_RULE = '画面中不出现任何人物，包括背影、剪影，以及镜子、玻璃、水面等倒影中的人影。';
 
 export function parseSceneSlots(): string[] {
-  return [...TOONFLOW_SCENE_TEMPLATE.matchAll(/\{([^{}]+)\}/g)].map((m) => m[1]).filter((s) => s !== '画风文字');
+  // “有真实参考才填写”那一行整体作为一个可选项（refLine），其中的 {{ref N}} 不算填空
+  const body = TOONFLOW_SCENE_TEMPLATE.split('\n').filter((l) => !l.startsWith('{有真实参考才填写')).join('\n');
+  return [...body.matchAll(/\{([^{}]+)\}/g)].map((m) => m[1]).filter((s) => s !== '画风文字');
 }
 
 /** 填空拼装：{画风文字} = 锁定画风片段（逐字）；“有真实参考才填写”那一行没填就整行删除（原文规则）。 */
