@@ -1,5 +1,6 @@
 import 'server-only';
 import { put, get, list, del, BlobPreconditionFailedError } from '@vercel/blob';
+import { after } from 'next/server';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { Project, ProjectSummary } from './types';
@@ -72,16 +73,32 @@ export async function loadProjectForWrite(id: string): Promise<{ project: Projec
 
 /**
  * 保存项目。传 etag/expectRev 时只有在存储里的版本仍是你读到的那个时才写入，否则抛 ConflictError。
+ *
+ * Blob 模式：先用 ifMatch 做原子的条件写入。Blob 的 etag 在刚写完的几秒内可能还没更新，
+ * 会误报“冲突”；这时再读一次真实的 rev，确认确实没人改过就直接写入，真有人改过才报冲突。
+ * 本地模式：同一项目的“检查版本 + 写入”串行执行。
  */
-// 本地模式：同一项目的“检查版本 + 写入”串行执行（Blob 模式由 ifMatch 在存储端原子保证）
 const localLocks = new Map<string, Promise<unknown>>();
 export async function saveProject(p: Project, opts: { etag?: string; expectRev?: number } = {}) {
-  if (useBlob) return doSave(p, opts.etag);
+  const baseRev = opts.expectRev;
+  p.rev = (p.rev ?? 0) + 1;
+  p.updatedAt = new Date().toISOString();
+  if (useBlob) {
+    try {
+      await doSave(p, opts.etag);
+    } catch (e) {
+      if (!(e instanceof ConflictError) || baseRev === undefined) throw e;
+      const cur = await loadProject(p.id);
+      if (!cur || (cur.rev ?? 0) !== baseRev) throw e; // 真的有人改过：交给上层重放
+      await doSave(p); // 误报：没人改过，直接写
+    }
+    return;
+  }
   const prev = localLocks.get(p.id) ?? Promise.resolve();
   const run = prev.catch(() => {}).then(async () => {
-    if (opts.expectRev !== undefined) {
+    if (baseRev !== undefined) {
       const cur = await loadProject(p.id);
-      if (cur && (cur.rev ?? 0) !== opts.expectRev) throw new ConflictError('项目刚被别人修改过');
+      if (cur && (cur.rev ?? 0) !== baseRev) throw new ConflictError('项目刚被别人修改过');
     }
     await doSave(p);
   });
@@ -90,11 +107,15 @@ export async function saveProject(p: Project, opts: { etag?: string; expectRev?:
 }
 
 async function doSave(p: Project, etag?: string) {
-  p.rev = (p.rev ?? 0) + 1;
-  p.updatedAt = new Date().toISOString();
   await writeFile(`projects/${p.id}.json`, JSON.stringify(p), 'application/json', etag);
-  // 摘要写失败不影响主数据；列表会自动回退到读完整项目
-  await writeFile(`meta/${p.id}.json`, JSON.stringify(projectSummary(p)), 'application/json').catch(() => {});
+  // 首页摘要放到响应之后再写，不拖慢操作；失败也不影响主数据（列表会自动回退到读完整项目）
+  const meta = JSON.stringify(projectSummary(p));
+  const writeMeta = () => writeFile(`meta/${p.id}.json`, meta, 'application/json').catch(() => {});
+  try {
+    after(writeMeta);
+  } catch {
+    await writeMeta(); // 不在请求上下文里（例如脚本）时直接写
+  }
 }
 
 async function listIds(prefix: string): Promise<string[]> {
