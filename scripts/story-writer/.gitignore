@@ -1,3 +1,4 @@
 out-*.log
 out/*.raw.txt
 out-v3-*.log
+out/*.looks.raw.txt

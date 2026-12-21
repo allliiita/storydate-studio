@@ -1,6 +1,6 @@
 {
  "slug": "khan3",
- "model": "gemini-3-pro-image",
+ "model": "gemini-3.1-flash-image",
  "style": "chinese-dynasty",
  "maxImages": 20,
  "story": {
